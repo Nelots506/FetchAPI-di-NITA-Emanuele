@@ -1,197 +1,89 @@
-(function () {
-  /* Tutte le pagine valide incluse le pagine di dettaglio */
-  const validPages = [
-    'home','umanistiche','scientifiche','civica','pcto','hobby','certificazioni',
-    'det-italiano','det-storia','det-inglese','det-motorie','det-religione',
-    'det-informatica','det-reti','det-matematica','det-tpsit','det-ai','det-gpoi'
-  ];
+const GATEWAY_URL = 'gateway.php';
 
-  const navSelectPages = ['home','umanistiche','scientifiche','civica','pcto','hobby','certificazioni'];
+// Questa variabile globale simulerà la sessione del browser (es. LocalStorage)
+let sessionToken = null;
 
-  const navLinks      = document.querySelectorAll('[data-page]');
-  const csWrapper     = document.getElementById('customSelectWrapper');
-  const csTrigger     = document.getElementById('customSelectTrigger');
-  const csMenu        = document.getElementById('customSelectMenu');
-  const csLabel       = document.getElementById('customSelectLabel');
-  const csItems       = csMenu ? csMenu.querySelectorAll('.custom-select-item') : [];
-  let isAnimating     = false;
+// 1. FUNZIONE DI LOGIN (Invia credenziali via POST)
+async function eseguiLogin() {
+    const userBox = document.getElementById('username').value;
+    const passBox = document.getElementById('password').value;
+    const container = document.getElementById('container-tabella');
 
-  /* ── Funzioni helper per select personalizzato ── */
-  function openCustomSelect() {
-    csWrapper.classList.add('open');
-    csTrigger.setAttribute('aria-expanded', 'true');
-  }
-  function closeCustomSelect() {
-    csWrapper.classList.remove('open');
-    csTrigger.setAttribute('aria-expanded', 'false');
-  }
-  function updateCustomSelect(pageId) {
-    // Select personalizzato "Vai a..."
-    csItems.forEach(item => item.classList.remove('active'));
-    const match = csMenu ? csMenu.querySelector(`.custom-select-item[data-value="${pageId}"]`) : null;
-    if (match) {
-      match.classList.add('active');
-      csLabel.textContent = match.textContent.trim();
-    } else {
-      csLabel.textContent = 'Vai a...';
+    try {
+        const risposta = await fetch(`${GATEWAY_URL}/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: userBox, password: passBox })
+        });
+
+        const dati = await risposta.json();
+
+        if (risposta.status === 200) {
+            // Salviamo il token ricevuto dal server!
+            sessionToken = dati.token;
+
+            // Aggiorniamo la grafica
+            document.getElementById('stato-sessione').className = "status-badge status-connected";
+            document.getElementById('stato-sessione').innerText = `Autenticato come: ${dati.utente.username} (${dati.utente.ruolo})`;
+            document.getElementById('area-login').style.display = "none";
+            document.getElementById('btn-logout').style.display = "inline-block";
+            container.innerHTML = `<p style="color: green;"><b>${dati.messaggio}</b> Ora puoi richiedere i film.</p>`;
+        } else {
+            container.innerHTML = `<div class="error-box"><b>Errore di Login:</b> ${dati.errore}</div>`;
+        }
+    } catch (err) {
+        container.innerHTML = "<div class='error-box'>Impossibile contattare il servizio di autenticazione.</div>";
     }
-    // Nav dropdown items
-    document.querySelectorAll('.nav-dropdown-item').forEach(item => {
-      item.classList.toggle('active', item.getAttribute('data-page') === pageId);
-    });
-  }
+}
 
-  function switchPage(pageId, pushState = true) {
-    if (isAnimating) return;
+// 2. RECUPERO RISORSA PROTETTA (Invia il Token nell'header Authorization)
+async function richiediFilm() {
+    const container = document.getElementById('container-tabella');
+    container.innerHTML = "<em>Interrogando il Gateway sicuro...</em>";
 
-    const currentPage = document.querySelector('.page.active-page');
-    const nextPage    = document.getElementById(pageId) || document.getElementById('home');
+    try {
+        const risposta = await fetch(`${GATEWAY_URL}/film`, {
+            method: 'GET',
+            headers: {
+                // Sfruttiamo lo standard HTTP inserendo il token nell'header di Authorization
+                'Authorization': `Bearer ${sessionToken}`
+            }
+        });
 
-    if (currentPage === nextPage) return;
+        const rispostaOggetto = await risposta.json();
 
-    isAnimating = true;
+        if (risposta.status === 200) {
+            const elencoFilm = rispostaOggetto.data;
+            let htmlTabella = `<p><small>Provenienza dei dati: <b>${rispostaOggetto.servizio_origine}</b></small></p><table class="api-table"><thead><tr><th>ID</th><th>Titolo</th><th>Regista</th><th>Cast</th></tr></thead><tbody>`;
 
-    /* Animazione fade-out della pagina corrente */
-    currentPage.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
-    currentPage.style.opacity    = '0';
-    currentPage.style.transform  = 'translateY(8px)';
+            elencoFilm.forEach(film => {
+                htmlTabella += `<tr><td><b>#${film.id}</b></td><td>${film.titolo}</td><td>${film.regista}</td><td>${film.cast} attori</td></tr>`;
+            });
 
-    setTimeout(() => {
-      currentPage.classList.remove('active-page');
-      currentPage.style.transition = '';
-      currentPage.style.opacity    = '';
-      currentPage.style.transform  = '';
-
-      nextPage.style.opacity    = '0';
-      nextPage.style.transform  = 'translateY(12px)';
-      nextPage.style.transition = 'none';
-      nextPage.classList.add('active-page');
-
-      void nextPage.offsetHeight; /* reflow */
-
-      nextPage.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
-      nextPage.style.opacity    = '1';
-      nextPage.style.transform  = 'translateY(0)';
-
-      setTimeout(() => {
-        nextPage.style.transition = '';
-        nextPage.style.opacity    = '';
-        nextPage.style.transform  = '';
-        isAnimating = false;
-      }, 320);
-    }, 200);
-
-    /* Aggiorna nav links */
-    navLinks.forEach(link =>
-      link.classList.toggle('active', link.getAttribute('data-page') === pageId)
-    );
-
-    /* Aggiorna custom select (solo pagine principali) */
-    if (csWrapper) {
-      updateCustomSelect(navSelectPages.includes(pageId) ? pageId : '');
+            htmlTabella += `</tbody></table>`;
+            container.innerHTML = htmlTabella;
+        } else {
+            // Qui vedremo l'errore 401 generato dal Gateway se il token non c'è o è scaduto
+            container.innerHTML = `
+                <div class="error-box">
+                    <h3>Errore HTTP ${risposta.status} (Non Autorizzato)</h3>
+                    <p>${rispostaOggetto.errore}</p>
+                </div>
+            `;
+        }
+    } catch (err) {
+        container.innerHTML = "<div class='error-box'>Errore di connessione con l'infrastruttura.</div>";
     }
+}
 
-    /* Hash */
-    if (pushState && window.location.hash !== `#${pageId}`) {
-      history.pushState(null, null, `#${pageId}`);
-    }
-
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  /* Link di navigazione (navbar) */
-  navLinks.forEach(link => {
-    link.addEventListener('click', e => {
-      e.preventDefault();
-      const pageId = link.getAttribute('data-page');
-      if (pageId) switchPage(pageId);
-
-      const navbarCollapse = document.querySelector('.navbar-collapse');
-      if (navbarCollapse?.classList.contains('show')) {
-        bootstrap.Collapse.getInstance(navbarCollapse)?.hide();
-      }
-    });
-  });
-
-  /* Pulsanti "Apri dettaglio" sulle card materie */
-  document.querySelectorAll('[data-goto]').forEach(el => {
-    el.addEventListener('click', () => {
-      const target = el.getAttribute('data-goto');
-      if (target) switchPage(target);
-    });
-  });
-
-  /* Select personalizzato "Vai a..." */
-  if (csTrigger) {
-    csTrigger.addEventListener('click', e => {
-      e.stopPropagation();
-      csWrapper.classList.contains('open') ? closeCustomSelect() : openCustomSelect();
-    });
-  }
-  csItems.forEach(item => {
-    item.addEventListener('click', () => {
-      const pageId = item.getAttribute('data-value');
-      if (pageId) switchPage(pageId);
-      closeCustomSelect();
-    });
-  });
-  document.addEventListener('click', e => {
-    if (csWrapper && !csWrapper.contains(e.target)) closeCustomSelect();
-  });
-
-  /* ── Dropdown nav (Materie / Altro) ── */
-  const navDropWrappers = document.querySelectorAll('.nav-dropdown-wrapper');
-
-  function closeAllNavDrops(except) {
-    navDropWrappers.forEach(w => { if (w !== except) w.classList.remove('open'); });
-  }
-
-  navDropWrappers.forEach(wrapper => {
-    const trigger = wrapper.querySelector('.nav-dropdown-trigger');
-    trigger.addEventListener('click', e => {
-      e.stopPropagation();
-      const isOpen = wrapper.classList.contains('open');
-      closeAllNavDrops(null);
-      closeCustomSelect();
-      if (!isOpen) wrapper.classList.add('open');
-    });
-  });
-
-  document.querySelectorAll('.nav-dropdown-item').forEach(item => {
-    item.addEventListener('click', () => {
-      const pageId = item.getAttribute('data-page');
-      if (pageId) switchPage(pageId);
-      closeAllNavDrops(null);
-      // Chiudi anche hamburger su mobile
-      const navbarCollapse = document.querySelector('.navbar-collapse');
-      if (navbarCollapse?.classList.contains('show')) {
-        bootstrap.Collapse.getInstance(navbarCollapse)?.hide();
-      }
-    });
-  });
-
-  document.addEventListener('click', () => closeAllNavDrops(null));
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeCustomSelect(); closeAllNavDrops(null); }
-  });
-
-  /* Civica — indice rapido: scroll alla sezione */
-  document.querySelectorAll('.civica-index-item').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = document.getElementById('civica-' + btn.getAttribute('data-civica'));
-      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  });
-
-  /* Indietro/avanti browser */
-  window.addEventListener('popstate', () => {
-    const hash   = window.location.hash.substring(1);
-    const target = validPages.includes(hash) ? hash : 'home';
-    switchPage(target, false);
-  });
-
-  /* Inizializzazione */
-  const initHash = window.location.hash.substring(1);
-  const initPage = validPages.includes(initHash) ? initHash : 'home';
-  switchPage(initPage, false);
-})();
+// 3. LOGOUT (Svuota il token locale)
+function eseguiLogout() {
+    sessionToken = null; // Distruggiamo il token
+    document.getElementById('stato-sessione').className = "status-badge status-disconnected";
+    document.getElementById('stato-sessione').innerText = "Non autenticato";
+    document.getElementById('area-login').style.display = "block";
+    document.getElementById('btn-logout').style.display = "none";
+    document.getElementById('container-tabella').innerHTML = "<p>Sessione chiusa. Ti sei disconnesso correttamente.</p>";
+    document.getElementById('username').value = "";
+    document.getElementById('password').value = "";
+}
