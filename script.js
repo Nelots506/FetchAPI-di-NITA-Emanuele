@@ -3,6 +3,41 @@ const GATEWAY_URL = 'gateway.php';
 // Questa variabile globale simulerà la sessione del browser (es. LocalStorage)
 let sessionToken = null;
 
+// 0. CHIAMA API PUBBLICA (tutti o recenti)
+async function chiamaAPI(rotta) {
+    const display = document.getElementById('display');
+    display.innerHTML = "<div class='loading'>Caricamento in corso...</div>";
+
+    try {
+        const risposta = await fetch(`api.php/${rotta}`);
+        const dati = await risposta.json();
+
+        if (!risposta.ok) {
+            display.innerHTML = `<div class='error'><b>Errore:</b> ${dati.errore || risposta.statusText}</div>`;
+            return;
+        }
+
+        if (!Array.isArray(dati) || dati.length === 0) {
+            display.innerHTML = "<div class='error'>Nessun film trovato.</div>";
+            return;
+        }
+
+        let html = `<h2 class='titolo-sezione'>Risultati</h2><div class='film-list'>`;
+        dati.forEach(film => {
+            html += `
+                <div class='film'>
+                    <strong>${film.titolo}</strong>
+                    <small>Regista: ${film.regista} - Cast: ${film.cast} attori</small>
+                </div>
+            `;
+        });
+        html += `</div>`;
+        display.innerHTML = html;
+    } catch (err) {
+        display.innerHTML = "<div class='error'>Errore di connessione con il server.</div>";
+    }
+}
+
 // 1. FUNZIONE DI LOGIN (Invia credenziali via POST)
 async function eseguiLogin() {
     const userBox = document.getElementById('username').value;
